@@ -23,18 +23,34 @@ export class Overlay {
   private ic(key: string, th: Theme) {
     const id = key + th;
     let c = this.icons.get(id);
-    if (!c) { c = document.createElement('canvas'); c.width = c.height = 48; drawIcon(c.getContext('2d')!, key, th, 0, 0, 48); this.icons.set(id, c); }
+    if (!c) { c = document.createElement('canvas'); c.width = c.height = 64; drawIcon(c.getContext('2d')!, key, th, 0, 0, 64, false, true); this.icons.set(id, c); }
     return c;
   }
 
   float(s: string, x: number, z: number, c = '#ffd27a') { this.texts.push({ s, x, y: this.game.view.ground(x, z) + 5, z, t: 0, c }); }
 
+  /** pasek ze ściętymi końcami i cienkim ciemnym obrysem */
   private bar(x: number, y: number, w: number, k: number, c: string, h = 5) {
-    const g = this.g;
-    g.fillStyle = 'rgba(20,14,12,.8)';
-    g.fillRect(x - w / 2 - 1, y - 1, w + 2, h + 2);
+    const g = this.g, l = x - w / 2, e = h * 0.9, shape = (x0: number, x1: number, p: number) => { g.beginPath(); g.moveTo(x0 - p, y - p); g.lineTo(x1 - e + p, y - p); g.lineTo(x1 + p, y + h / 2); g.lineTo(x1 - e + p, y + h + p); g.lineTo(x0 - p, y + h + p); g.closePath(); g.fill(); };
+    g.fillStyle = 'rgba(8,8,14,.82)';
+    shape(l, l + w, 1.4);
+    k = Math.max(0, Math.min(1, k));
+    if (k <= 0) return;
     g.fillStyle = c;
-    g.fillRect(x - w / 2, y, w * Math.max(0, Math.min(1, k)), h);
+    shape(l, l + Math.max(e, w * k), 0);
+    g.fillStyle = 'rgba(255,255,255,.28)';
+    g.fillRect(l, y, Math.max(0, w * k - e), Math.max(1, h * 0.25));
+  }
+
+  /** romb z kropką nad miejscem do przejęcia */
+  private marker(x: number, y: number, r: number, c: string) {
+    const g = this.g, d = (q: number) => { g.beginPath(); g.moveTo(x, y - q); g.lineTo(x + q, y); g.lineTo(x, y + q); g.lineTo(x - q, y); g.closePath(); };
+    g.fillStyle = 'rgba(8,8,14,.78)';
+    d(r * 1.28); g.fill();
+    g.strokeStyle = c;
+    g.lineWidth = r * 0.24;
+    d(r); g.stroke();
+    g.beginPath(); g.arc(x, y, r * 0.34, 0, 6.3); g.stroke();
   }
 
   draw(dt: number, box: { x0: number; y0: number; x1: number; y1: number } | null) {
@@ -50,13 +66,18 @@ export class Overlay {
       const p = v.project(s.x, v.ground(s.x, s.z) + 9.5, s.z);
       if (!p.ok) continue;
       const act = v.fog.visible(s.x, s.z) && (s.contested || (s.cap > 0.01 && s.cap < 0.99));
-      g.font = `700 ${Math.round(14 * scale)}px "Alegreya Sans", sans-serif`;
-      g.textAlign = 'center';
-      g.lineWidth = 3;
-      g.strokeStyle = 'rgba(20,14,12,.75)';
-      g.fillStyle = s.owner === 2 ? '#efe6d0' : s.owner === player ? '#b9f09a' : '#ff9a80';
-      if (act || v.dist < 95) { g.strokeText(s.name, p.x, p.y); g.fillText(s.name, p.x, p.y); }
-      if (act) this.bar(p.x, p.y + 6, 60 * scale, s.cap, s.capTeam === player ? '#9be07a' : '#ff6a4a', 6);
+      const c = s.owner === 2 ? '#ffd98c' : s.owner === player ? '#8ff5dc' : '#ff8a68';
+      if (act || v.dist < 95) {
+        this.marker(p.x, p.y - 22 * scale, 9 * scale, c);
+        g.font = `600 ${Math.round(13 * scale)}px Cinzel, serif`;
+        g.textAlign = 'center';
+        g.lineWidth = 3.5;
+        g.lineJoin = 'round';
+        g.strokeStyle = 'rgba(8,8,14,.72)';
+        g.fillStyle = s.owner === 2 ? '#f6ead0' : c;
+        g.strokeText(s.name, p.x, p.y); g.fillText(s.name, p.x, p.y);
+      }
+      if (act) this.bar(p.x, p.y + 6, 60 * scale, s.cap, s.capTeam === player ? '#6ff0cf' : '#ff5a34', 6);
     }
 
     for (const sq of w.squads) {
@@ -65,32 +86,30 @@ export class Overlay {
       if (!p.ok) continue;
       const own = sq.team === player, sel = this.game.sel.has(sq), hero = sq.def.role === 'hero';
       const W = (hero ? 46 : 38) * scale, k = w.squadHp(sq);
-      const col = own ? (k > 0.55 ? '#8fd66a' : k > 0.28 ? '#f0b548' : '#ff6a4a') : sq.team === 2 ? '#d8b070' : '#f0604a';
+      const col = own ? (k > 0.55 ? '#5fdcbc' : k > 0.28 ? '#f2b443' : '#ff6a3c') : sq.team === 2 ? '#d9b36a' : '#e2482c';
       if (sel || hero || sq.team !== 2) {
-        const size = (sel ? 24 : hero ? 23 : small ? 16 : 18) * scale;
+        const size = (sel ? 28 : hero ? 28 : small ? 19 : 22) * scale;
         const th = (sq.team === 2 ? 0 : w.teams[sq.team].faction) as Theme;
         g.globalAlpha = sel || hero ? 1 : 0.85;
         g.drawImage(this.ic(sq.def.key, th), p.x - size / 2, p.y - size - 3, size, size);
-        g.strokeStyle = sel ? '#aef08a' : own ? 'rgba(20,14,12,.85)' : '#d0402a';
-        g.lineWidth = sel ? 2 : 1.5;
-        g.strokeRect(p.x - size / 2, p.y - size - 3, size, size);
+        if (sel || !own) { g.strokeStyle = sel ? '#8ff5dc' : '#ff5a34'; g.lineWidth = sel ? 2.2 : 1.6; g.beginPath(); g.arc(p.x, p.y - size / 2 - 3, size * 0.5, 0, 6.3); g.stroke(); }
         g.globalAlpha = 1;
       }
       this.bar(p.x, p.y, W, k, col, hero ? 6 : 4);
-      if (sq.ttl !== Infinity) this.bar(p.x, p.y + 6, W, sq.ttl / 45, '#a99fe0', 2);
+      if (sq.ttl !== Infinity) this.bar(p.x, p.y + 6, W, sq.ttl / 45, '#a48cff', 2);
       for (let i = 1; i < sq.level; i++) { g.fillStyle = '#ffc44a'; const x = p.x - W / 2 + 3 + (i - 1) * 7; g.beginPath(); g.moveTo(x, p.y + 7); g.lineTo(x + 3, p.y + 10.5); g.lineTo(x, p.y + 14); g.lineTo(x - 3, p.y + 10.5); g.fill(); }
       const n = this.game.groupOf(sq);
-      if (own && n) { g.font = '700 12px "Alegreya Sans", sans-serif'; g.textAlign = 'left'; g.fillStyle = '#ffe6a0'; g.strokeStyle = '#1a1210'; g.lineWidth = 3; g.strokeText(String(n), p.x + W / 2 + 4, p.y + 6); g.fillText(String(n), p.x + W / 2 + 4, p.y + 6); }
+      if (own && n) { g.font = '600 13px Cinzel, serif'; g.textAlign = 'left'; g.fillStyle = '#ffe6a0'; g.strokeStyle = '#1a1210'; g.lineWidth = 3; g.strokeText(String(n), p.x + W / 2 + 4, p.y + 6); g.fillText(String(n), p.x + W / 2 + 4, p.y + 6); }
     }
 
     for (const t of this.texts) {
       t.t += dt;
       const p = v.project(t.x, t.y + t.t * 3, t.z);
       g.globalAlpha = Math.max(0, 1 - t.t / 1.8);
-      g.font = '700 18px "Alegreya Sans", sans-serif';
+      g.font = '600 17px Cinzel, serif';
       g.textAlign = 'center';
       g.lineWidth = 4;
-      g.strokeStyle = 'rgba(20,14,12,.8)';
+      g.strokeStyle = 'rgba(8,8,14,.8)';
       g.strokeText(t.s, p.x, p.y);
       g.fillStyle = t.c;
       g.fillText(t.s, p.x, p.y);
@@ -100,13 +119,11 @@ export class Overlay {
 
     if (box) {
       const x = Math.min(box.x0, box.x1), y = Math.min(box.y0, box.y1), bw = Math.abs(box.x1 - box.x0), bh = Math.abs(box.y1 - box.y0);
-      g.fillStyle = 'rgba(232,222,198,.12)';
+      g.fillStyle = 'rgba(111,240,207,.09)';
       g.fillRect(x, y, bw, bh);
-      g.strokeStyle = '#e8dec6';
-      g.setLineDash([7, 5]);
-      g.lineWidth = 2;
+      g.strokeStyle = '#a8f7e4';
+      g.lineWidth = 1.4;
       g.strokeRect(x, y, bw, bh);
-      g.setLineDash([]);
     }
   }
 
@@ -119,8 +136,8 @@ export class Overlay {
     const p = v.project(st.x, v.ground(st.x, st.z) + (STRUCT_HEIGHT[st.def.fn] ?? 6) + 1, st.z);
     if (!p.ok) return;
     const W = (st.def.fn === 'keep' ? 90 : 54) * scale;
-    if (st.built < 1) this.bar(p.x, p.y, W, st.built, '#e8dec6', 5);
-    else if (k < 0.995 || sel) this.bar(p.x, p.y, W, k, st.team === player ? '#8fd66a' : '#f0604a', 5);
+    if (st.built < 1) this.bar(p.x, p.y, W, st.built, '#ffe3ac', 5);
+    else if (k < 0.995 || sel) this.bar(p.x, p.y, W, k, st.team === player ? '#5fdcbc' : '#e2482c', 5);
     if (st.team === player && st.queue.length) {
       const q = st.queue[0], th = this.game.w.teams[player].faction as Theme, s = 20 * scale;
       this.g.drawImage(this.ic(q.key, th), p.x - W / 2 - s - 3, p.y - s / 2, s, s);

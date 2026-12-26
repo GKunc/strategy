@@ -18,16 +18,21 @@ export class Hud {
 
   constructor(readonly root: HTMLElement, private g: Game) {
     this.th = g.w.teams[g.player].faction as Theme;
-    const I = (k: string) => `<img alt="" src="${icon(k, this.th)}">`;
+    const I = (k: string) => `<img alt="" src="${icon(k, this.th, true)}">`;
     root.innerHTML = `
-      <div class="top panel">
+      <div class="top">
         <span class="stat" data-tip="Srebro i dochód na sekundę">${I('sell')}<b class="silver">0</b><i class="inc"></i></span>
         <span class="stat" data-tip="Wielkość armii. Zagrody podnoszą limit">${I('army')}<b class="cap">0/0</b></span>
         <span class="stat clock"><b class="time">0:00</b></span>
         <button class="ib speed" data-tip="Szybkość gry">1×</button>
         <button class="ib pause" aria-label="Pauza i menu" data-tip="Pauza (P)">${I('menu')}</button>
       </div>
-      <div class="goals panel"><button class="x" aria-label="Ukryj wskazówki">${I('back')}</button><h3>Pierwsze kroki</h3><ol></ol></div>
+      <div class="corner">
+        <div class="mini"><canvas width="400" height="400" aria-label="Mapa"></canvas></div>
+        <div class="goals"><h3>Pierwsze kroki</h3><ol></ol><p class="step"></p><button class="x">Ukryj wskazówki</button></div>
+      </div>
+      <div class="boss" hidden><b></b><div class="bar"><i class="lag"></i><i class="now"></i></div><em></em></div>
+      <div class="place" aria-live="polite"><b></b><em></em></div>
       <div class="toasts" role="status"></div>
       <div class="hint"></div>
       <div class="powers"></div>
@@ -39,7 +44,6 @@ export class Hud {
         <button data-t="clear">${I('back')}<span>Odznacz</span></button>
       </div>
       <div class="bottom">
-        <div class="mini panel"><canvas width="360" height="360" aria-label="Mapa"></canvas></div>
         <div class="sel panel" hidden><div class="who"><img class="port" alt=""><div><h2></h2><div class="hp"><i></i></div><p></p></div></div><div class="queue"></div><div class="acts"></div></div>
       </div>
       <div class="tip" hidden></div>
@@ -60,7 +64,7 @@ export class Hud {
     };
     // moce
     const pw = this.q('.powers');
-    pw.innerHTML = `<div class="favor" data-tip="Łaska. Zdobywasz ją, pokonując wrogów i burząc budowle"><b>0</b><span>łaska</span><i></i></div>` +
+    pw.innerHTML = `<div class="favor" data-tip="Łaska. Zdobywasz ją, pokonując wrogów i burząc budowle"><b>0</b><span>łaska</span><svg viewBox="0 0 60 60" aria-hidden="true"><circle cx="30" cy="30" r="27"/><circle class="fill" cx="30" cy="30" r="27" pathLength="100"/></svg></div>` +
       POWERS.filter((p) => p.faction === this.th).map((p) => `<button data-k="${p.key}"><img alt="" src="${icon(p.key, this.th)}"><i class="cd"></i><b class="cost">${p.cost}</b><span class="sr">${esc(p.name)}</span></button>`).join('');
     pw.onclick = (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('button'); if (b) g.usePower(b.dataset.k!); };
     root.addEventListener('pointerover', (e) => this.tip(e));
@@ -226,11 +230,50 @@ export class Hud {
     const box = this.q('.heroes');
     if (sig !== this.sigH) {
       this.sigH = sig;
-      box.innerHTML = hs.map((s) => `<button class="hero" data-tip="${esc(s.def.name)}"><img alt="${esc(s.def.name)}" src="${icon(s.def.key, this.th)}"><i></i></button>`).join('') + gr.map((x) => `<button class="grp" data-tip="Grupa ${x.i}">${x.i}<small>${x.n}</small></button>`).join('');
+      box.innerHTML = hs.map((s) => `<button class="hero" data-tip="${esc(s.def.name)}. Niższe paski to umiejętności: ${s.def.abilities.map((a) => esc(a.name)).join(' i ')}"><img alt="${esc(s.def.name)}" src="${icon(s.def.key, this.th)}"><span class="bars"><i class="life"></i>${s.def.abilities.map(() => '<i class="ab"></i>').join('')}</span></button>`).join('') + gr.map((x) => `<button class="grp" data-tip="Grupa ${x.i}">${x.i}<small>${x.n}</small></button>`).join('');
       box.querySelectorAll<HTMLElement>('.hero').forEach((b, i) => { b.onclick = () => { if (g.sel.size === 1 && g.sel.has(hs[i])) g.view.glide(hs[i].cx, hs[i].cz); g.select([hs[i]]); }; });
       box.querySelectorAll<HTMLElement>('.grp').forEach((b, i) => { b.onclick = () => g.callGroup(gr[i].i); });
     }
-    box.querySelectorAll<HTMLElement>('.hero i').forEach((b, i) => { if (hs[i]) b.style.width = `${Math.round(g.w.squadHp(hs[i]) * 100)}%`; });
+    box.querySelectorAll<HTMLElement>('.hero').forEach((b, i) => {
+      const s = hs[i];
+      if (!s) return;
+      b.classList.toggle('on', g.sel.has(s));
+      const set = (el: Element, k: number) => (el as HTMLElement).style.setProperty('--k', String(Math.max(0, Math.min(1, k))));
+      set(b.querySelector('.life')!, g.w.squadHp(s));
+      b.querySelectorAll('.ab').forEach((el, k) => { const v = 1 - s.abil[k] / s.def.abilities[k].cd; set(el, v); el.classList.toggle('ready', v >= 1); });
+    });
+  }
+
+  /** pasek u góry: wrogi bohater, żmij albo siedziba w pobliżu środka kadru */
+  private renderBoss() {
+    const g = this.g, v = g.view, w = g.w, near = (x: number, z: number) => Math.hypot(x - v.tx, z - v.tz);
+    let name = '', sub = '', k = 0, best = Math.min(58, 26 + v.dist * 0.45);
+    const say = (d: string) => d.split('. ')[0].replace(/\.$/, '');
+    for (const s of w.squads) {
+      if (s.team !== 1 || !(s.def.role === 'hero' || s.def.key === 'zmij') || !v.fog.visible(s.cx, s.cz)) continue;
+      const d = near(s.cx, s.cz);
+      if (d < best) { best = d; name = s.def.name; sub = say(s.def.desc); k = w.squadHp(s); }
+    }
+    const keep = w.keep(1);
+    if (keep && v.fog.visible(keep.x, keep.z)) { const d = near(keep.x, keep.z) * (keep.hp < keep.maxHp ? 0.5 : 1.2); if (d < best) { name = keep.def.name; sub = say(keep.def.desc); k = keep.hp / keep.maxHp; } }
+    const el = this.q('.boss');
+    el.hidden = !name;
+    if (!name) return;
+    if (el.dataset.n !== name) { el.dataset.n = name; this.q('.boss b').textContent = name; this.q('.boss em').textContent = sub; }
+    el.style.setProperty('--k', String(k));
+  }
+
+  private placeT = 0;
+  /** nazwa miejsca na pociągnięciu pędzla */
+  place(name: string, sub: string) {
+    const el = this.q('.place');
+    this.q('.place b').textContent = name;
+    this.q('.place em').textContent = sub;
+    el.classList.remove('on');
+    void el.offsetWidth;
+    el.classList.add('on');
+    clearTimeout(this.placeT);
+    this.placeT = window.setTimeout(() => el.classList.remove('on'), 4600);
   }
 
   update(dt: number) {
@@ -245,7 +288,7 @@ export class Hud {
     this.q('.cap').classList.toggle('full', used >= max);
     this.q('.time').textContent = mmss(w.time);
     this.q('.favor b').textContent = String(t.favor);
-    this.q('.favor i').style.width = `${(t.favorXp / t.favorNeed) * 100}%`;
+    this.q('.favor').style.setProperty('--k', String((t.favorXp / t.favorNeed) * 100));
     this.root.querySelectorAll<HTMLElement>('.powers button').forEach((b) => {
       const p = POWER[b.dataset.k!], have = t.powers.has(p.key), cd = t.powerCd[p.key] ?? 0;
       b.className = have ? (p.cd ? (cd > 0 ? 'wait' : 'ready') : 'passive') : t.favor >= p.cost ? 'buy' : 'locked';
@@ -256,6 +299,7 @@ export class Hud {
     this.q('[data-t=amove]').classList.toggle('on', g.mode?.kind === 'amove');
     this.renderSel();
     this.renderHeroes();
+    this.renderBoss();
     if (!this.goalsHidden) this.goals();
   }
 
@@ -264,7 +308,7 @@ export class Hud {
     const farm = g.structKey('farm').name.toLowerCase(), inf = g.structKey('inf').name.toLowerCase();
     const L: [string, boolean][] = [
       [`Wybierz puste miejsce w twierdzy i postaw budynek: ${farm}`, s.some((x) => x.def.fn === 'farm')],
-      [`Postaw ${inf} i wyszkol oddział`, w.teams[me].stats.trained > 0],
+      [`Postaw budynek: ${inf}, i wyszkol oddział`, w.teams[me].stats.trained > 0],
       ['Przejmij osadę: ustaw oddział przy słupie', w.sites.some((x) => x.kind !== 'fortress' && x.owner === me)],
       ['Wezwij bohatera w głównym budynku', w.squads.some((x) => x.team === me && x.def.role === 'hero')],
       ['Zbuduj machinę i zburz główny budynek wroga', false],
@@ -274,6 +318,8 @@ export class Hud {
     const html = L.map(([x], i) => `<li class="${this.goalsDone.has(i) ? 'done' : i === cur ? 'cur' : ''}">${esc(x)}</li>`).join('');
     const ol = this.q('.goals ol');
     if (ol.innerHTML !== html) ol.innerHTML = html;
+    const step = this.q('.goals .step'), txt = cur < 0 ? 'Wszystko gotowe' : `Krok ${cur + 1} z ${L.length}`;
+    if (step.textContent !== txt) step.textContent = txt;
   }
 
   // ---------- okna ----------
@@ -282,11 +328,11 @@ export class Hud {
     const m = this.q('.modal');
     m.hidden = !on;
     if (!on) return;
-    m.innerHTML = `<div class="card panel"><h1>Pauza</h1>
+    m.innerHTML = `<div class="card panel"><div class="in"><h1>Pauza</h1>
       <label>Głośność <input type="range" min="0" max="1" step="0.05" value="${sound.volume}"></label>
       <label class="chk"><input type="checkbox" ${sound.musicOn ? 'checked' : ''}> Muzyka</label>
       ${controlsHtml()}
-      <div class="row"><button class="big" data-a="go">Wróć do bitwy</button><button data-a="again">Zacznij od nowa</button><button data-a="menu">Menu główne</button></div></div>`;
+      <div class="row"><button class="big" data-a="go">Wróć do bitwy</button><button data-a="again">Zacznij od nowa</button><button data-a="menu">Menu główne</button></div></div></div>`;
     m.querySelector<HTMLInputElement>('[type=range]')!.oninput = (e) => sound.setVolume(Number((e.target as HTMLInputElement).value));
     m.querySelector<HTMLInputElement>('[type=checkbox]')!.onchange = (e) => sound.setMusic((e.target as HTMLInputElement).checked);
     m.querySelector<HTMLElement>('[data-a=go]')!.onclick = () => this.g.setPaused(false);
@@ -298,10 +344,10 @@ export class Hud {
   end(win: boolean) {
     const m = this.q('.modal'), w = this.g.w, a = w.teams[this.g.player], b = w.teams[1];
     const row = (n: string, x: number, y: number) => `<tr><th>${n}</th><td>${Math.round(x)}</td><td>${Math.round(y)}</td></tr>`;
-    m.innerHTML = `<div class="card panel end ${win ? 'win' : 'lose'}"><h1>${win ? 'Zwycięstwo' : 'Porażka'}</h1>
-      <p>${win ? 'Główna siedziba wroga leży w gruzach.' : 'Twoja twierdza padła.'} Bitwa trwała ${mmss(w.time)}.</p>
+    m.innerHTML = `<div class="card panel end ${win ? 'win' : 'lose'}"><div class="in"><h1>${win ? 'Zwycięstwo' : 'Porażka'}</h1>
+      <p class="sub">${win ? 'Główna siedziba wroga leży w gruzach.' : 'Twoja twierdza padła.'} Bitwa trwała ${mmss(w.time)}.</p>
       <table><tr><td></td><th>Ty</th><th>Wróg</th></tr>${row('Pokonani wrogowie', a.stats.kills, b.stats.kills)}${row('Wyszkolone oddziały', a.stats.trained, b.stats.trained)}${row('Wzniesione budynki', a.stats.built, b.stats.built)}${row('Zebrane srebro', a.stats.earned, b.stats.earned)}</table>
-      <div class="row"><button class="big" data-a="again">Zagraj ponownie</button><button data-a="menu">Menu główne</button></div></div>`;
+      <div class="row"><button class="big" data-a="again">Zagraj ponownie</button><button data-a="menu">Menu główne</button></div></div></div>`;
     m.hidden = false;
     m.querySelector<HTMLElement>('[data-a=again]')!.onclick = () => this.g.opts.onExit(true);
     m.querySelector<HTMLElement>('[data-a=menu]')!.onclick = () => this.g.opts.onExit(false);

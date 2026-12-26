@@ -2,49 +2,55 @@ import * as THREE from 'three';
 import { groundHeight } from '../sim/map';
 import { Soldier, World } from '../sim/world';
 import { Fog } from './fog';
+import { dress, Quality, surface, SURF_COLOR, SURF_NORMAL, SURF_PARS, SURF_SURF, SURF_VERT, SURF_VERT_PARS, U } from './look';
+import { MB } from './mb';
 import { DEFAULT_SCALE, UNIT_MODELS, UNIT_SCALE } from './unitModels';
 
 const ANIM_PARS = `
 attribute float aPart; attribute vec3 aPivot; attribute vec4 aAnim;
-vec3 animate(vec3 p) {
+float partAngle() {
   float sw = sin(aAnim.x) * 0.8 * aAnim.y;
   float at = aAnim.z;
   float A = at < 1.0 ? (smoothstep(0.0, 0.3, at) - 1.55 * smoothstep(0.34, 0.5, at) + 0.55 * smoothstep(0.6, 1.0, at)) : 0.0;
-  float ang = 0.0; vec3 off = vec3(0.0);
-  if (aPart < 0.5) ang = 0.0;
-  else if (aPart < 1.5) ang = sw;
-  else if (aPart < 2.5) ang = -sw;
-  else if (aPart < 3.5) ang = -sw * 0.4 + A * 1.9;
-  else if (aPart < 4.5) ang = sw * 0.35 + A * 0.25;
-  else if (aPart < 5.5) { off.x = -A * 0.75; ang = sw * 0.06; }
-  else if (aPart < 6.5) ang = at < 1.0 ? smoothstep(0.0, 0.25, at) * 0.35 * (1.0 - smoothstep(0.6, 1.0, at)) : -0.35 * (1.0 - aAnim.y * 0.2);
-  else if (aPart < 7.5) ang = sin(aAnim.x * 0.5) * 0.16 * (0.4 + aAnim.y) - A * 0.22;
-  else ang = at < 1.0 ? -1.75 * smoothstep(0.18, 0.42, at) + 1.75 * smoothstep(0.55, 1.0, at) : 0.0;
-  float c = cos(ang), s = sin(ang);
-  vec3 q = p - aPivot;
-  p = aPivot + vec3(q.x * c - q.y * s, q.x * s + q.y * c, q.z) + off;
-  p.y += abs(sin(aAnim.x)) * 0.09 * aAnim.y;
-  float d = aAnim.w;
-  if (d > 0.0) {
-    float f = min(1.0, d * 3.2); f = f * f * 1.45;
-    float cf = cos(f), sf = sin(f);
-    p = vec3(p.x * cf - p.y * sf, p.x * sf + p.y * cf + 0.15 * f, p.z);
+  if (aPart < 0.5) return 0.0;
+  if (aPart < 1.5) return sw;
+  if (aPart < 2.5) return -sw;
+  if (aPart < 3.5) return -sw * 0.4 + A * 1.9;
+  if (aPart < 4.5) return sw * 0.35 + A * 0.25;
+  if (aPart < 5.5) return sw * 0.06;
+  if (aPart < 6.5) return at < 1.0 ? smoothstep(0.0, 0.25, at) * 0.35 * (1.0 - smoothstep(0.6, 1.0, at)) : -0.35 * (1.0 - aAnim.y * 0.2);
+  if (aPart < 7.5) return sin(aAnim.x * 0.5) * 0.16 * (0.4 + aAnim.y) - A * 0.22;
+  if (aPart < 8.5) return at < 1.0 ? -1.75 * smoothstep(0.18, 0.42, at) + 1.75 * smoothstep(0.55, 1.0, at) : 0.0;
+  return 0.0;
+}
+float fallAngle() { float f = min(1.0, aAnim.w * 3.2); return f * f * 1.45; }
+vec3 rz(vec3 q, float a) { float c = cos(a), s = sin(a); return vec3(q.x * c - q.y * s, q.x * s + q.y * c, q.z); }
+vec3 animate(vec3 p) {
+  float at = aAnim.z;
+  vec3 off = vec3(0.0);
+  if (aPart > 4.5 && aPart < 5.5 && at < 1.0) off.x = -0.75 * (smoothstep(0.0, 0.3, at) - 1.55 * smoothstep(0.34, 0.5, at) + 0.55 * smoothstep(0.6, 1.0, at));
+  if (aPart > 9.5) {
+    // peleryna: im niżej, tym dalej odlatuje do tyłu i mocniej faluje
+    float d = max(0.0, aPivot.y - p.y), t = uTime * 3.1 + instanceMatrix[3].x * 0.7 + instanceMatrix[3].z * 0.4;
+    float lift = d * (0.10 + 0.52 * aAnim.y);
+    p.x -= lift + sin(t - d * 3.4 + p.z * 1.6) * d * (0.055 + 0.09 * aAnim.y);
+    p.y += lift * 0.42 * aAnim.y;
+    p.z += cos(t * 0.8 - d * 2.6) * d * 0.05 + p.z * d * 0.10;
   }
+  p = aPivot + rz(p - aPivot, partAngle()) + off;
+  p.y += abs(sin(aAnim.x)) * 0.09 * aAnim.y;
+  if (aAnim.w > 0.0) { float f = fallAngle(); p = rz(p, f); p.y += 0.15 * f; }
   return p;
 }`;
+const TINT = 'attribute vec3 aTint; varying vec3 vTint;';
 
-function patch(mat: THREE.Material, tint: boolean) {
+/** cienie i blask potrzebują tylko ruchu, bez całego ubioru */
+function patchDepth(mat: THREE.Material) {
   mat.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\n' + ANIM_PARS + (tint ? '\nattribute vec3 aTint; varying vec3 vTint;' : ''))
-      .replace('#include <begin_vertex>', 'vec3 transformed = animate(position);' + (tint ? ' vTint = aTint;' : ''));
-    if (tint) {
-      s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vTint;')
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vTint * (0.35 + diffuseColor.rgb);');
-    }
+    s.uniforms.uTime = U.uTime;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;\n' + ANIM_PARS).replace('#include <begin_vertex>', 'vec3 transformed = animate(position);');
   };
-  mat.customProgramCacheKey = () => 'soldier' + tint;
+  mat.customProgramCacheKey = () => 'soldier-depth';
 }
 
 interface Batch { mesh: THREE.InstancedMesh; glow: THREE.InstancedMesh | null; anim: THREE.InstancedBufferAttribute; tint: THREE.InstancedBufferAttribute; n: number; cap: number; geo: THREE.BufferGeometry; glowGeo: THREE.BufferGeometry | null }
@@ -53,21 +59,29 @@ interface Corpse { unit: string; x: number; z: number; face: number; t: number; 
 export class Soldiers {
   readonly group = new THREE.Group();
   private batches = new Map<string, Batch>();
-  private mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-  private glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+  private mat: THREE.Material; private glowMat: THREE.Material;
   private depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   private corpses: Corpse[] = [];
   private M = new THREE.Matrix4();
 
-  constructor(private w: World, private fog: Fog, private player: 0 | 1) {
-    patch(this.mat, true);
-    patch(this.glowMat, false);
-    patch(this.depth, false);
+  constructor(private w: World, private fog: Fog, private player: 0 | 1, private q: Quality) {
+    this.mat = dress(surface(q, { vertexColors: true, roughness: 0.7, side: THREE.DoubleSide, envMapIntensity: 1.25 }), {
+      key: 'soldier', vertPars: ANIM_PARS + TINT + SURF_VERT_PARS,
+      vertNormal: 'objectNormal = rz(objectNormal, partAngle()); if (aAnim.w > 0.0) objectNormal = rz(objectNormal, fallAngle());',
+      vert: `transformed = animate(position); vTint = aTint; ${SURF_VERT}`,
+      pars: 'varying vec3 vTint;' + SURF_PARS, color: SURF_COLOR.replace('0.86 + 0.28', '0.92 + 0.16'), surf: SURF_SURF, normal: SURF_NORMAL,
+      // jasny kontur od słońca albo księżyca, żeby oddziały odcinały się od tła
+      out: `{ float rim = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 2.6);
+        c += mix(vec3(1.0, 0.58, 0.26), vec3(0.22, 0.62, 0.95), nt) * rim * 0.62 * (0.35 + diffuseColor.rgb); c += vTint * (0.22 + diffuseColor.rgb * 2.2); }`,
+    });
+    this.glowMat = dress(new THREE.MeshBasicMaterial({ vertexColors: true }), { key: 'soldier-glow', glow: 5, vertPars: ANIM_PARS, vert: 'transformed = animate(position);' });
+    patchDepth(this.depth);
   }
 
   private batch(key: string): Batch {
     let b = this.batches.get(key);
     if (!b) {
+      MB.sides = this.q === 'niska' ? 6 : this.q === 'srednia' ? 8 : 10;
       const m = UNIT_MODELS[key]();
       const geo = m.geometry(), gg = m.glowGeometry();
       if (gg) {

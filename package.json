@@ -11,8 +11,9 @@
     "balance": "vite-node tools/balance.ts"
   },
   "dependencies": {
-    "@fontsource/alegreya-sans": "^6.0.0",
-    "@fontsource/grenze-gotisch": "^6.0.0",
+    "@fontsource/cinzel": "^6.0.0",
+    "@fontsource/cinzel-decorative": "^6.0.0",
+    "@fontsource/eb-garamond": "^6.0.0",
     "three": "^0.188.0"
   },
   "devDependencies": {

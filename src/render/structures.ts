@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { groundHeight } from '../sim/map';
 import { Structure, World } from '../sim/world';
 import { BUILDING_MODELS } from './buildingModels';
-import { Fog, withFog } from './fog';
+import { Fog } from './fog';
+import { FOE, GOLD, OWN, PALE, ringGeo, ringMat } from './rings';
+import { dress, Quality, surface, SURF_COLOR, SURF_NORMAL, SURF_PARS, SURF_SURF, SURF_VERT, SURF_VERT_PARS } from './look';
 
-interface View { root: THREE.Group; body: THREE.Group; door: THREE.Mesh | null; scaf: THREE.Mesh | null; rubble: THREE.Mesh | null; mats: THREE.MeshLambertMaterial; open: number; fall: number }
+interface View { root: THREE.Group; body: THREE.Group; door: THREE.Mesh | null; scaf: THREE.Mesh | null; rubble: THREE.Mesh | null; open: number; fall: number }
 
 const geos = new Map<string, { g: THREE.BufferGeometry; glow: THREE.BufferGeometry | null }>();
 function geo(key: string) {
@@ -17,15 +19,16 @@ export class Structures {
   readonly group = new THREE.Group();
   private views = new Map<Structure, View>();
   private falling: { v: View; t: number; st: Structure }[] = [];
-  private mat = withFog(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
-  private glow = withFog(new THREE.MeshBasicMaterial({ vertexColors: true }), undefined, 'g');
-  private flags: { mesh: THREE.Mesh; mat: THREE.MeshLambertMaterial; site: number; ring: THREE.Mesh; rm: THREE.MeshBasicMaterial }[] = [];
+  private mat: THREE.Material;
+  private glow = dress(new THREE.MeshBasicMaterial({ vertexColors: true }), { key: 'glow', glow: 3.4, fow: true, out: 'c *= (0.86 + 0.14 * sin(uTime * 9.0 + vWp.x * 3.1 + vWp.z * 1.7) * sin(uTime * 5.3 + vWp.y)) * mix(0.8, 1.35, nt);' });
+  private flags: { mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial; site: number; ring: THREE.Mesh; rm: ReturnType<typeof ringMat> }[] = [];
   private plots: { mesh: THREE.Mesh; site: number; plot: number; ring: THREE.Mesh }[] = [];
-  private ringMat = new THREE.MeshBasicMaterial({ color: 0xffc44a, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
+  private ringMat = ringMat(3.4, 5.2, GOLD, { opacity: 0.6, ticks: 24 });
   hoverPlot: { site: number; plot: number } | null = null;
 
-  constructor(private w: World, private fog: Fog, private player: 0 | 1) {
-    const ring = new THREE.RingGeometry(3.9, 4.5, 28).rotateX(-Math.PI / 2);
+  constructor(private w: World, private fog: Fog, private player: 0 | 1, q: Quality) {
+    this.mat = dress(surface(q, { vertexColors: true, envMapIntensity: 0.9 }), { key: 'wood', fow: true, vertPars: SURF_VERT_PARS, vert: SURF_VERT, pars: SURF_PARS, color: SURF_COLOR, surf: SURF_SURF, normal: SURF_NORMAL });
+    const ring = ringGeo(3.4, 5.2, 48);
     for (const s of w.sites) {
       s.plots.forEach((p, i) => {
         const y = groundHeight(w.map, p.x, p.z);
@@ -43,13 +46,14 @@ export class Structures {
       const p = this.mesh('pillar');
       p.position.set(s.x, y, s.z);
       p.scale.setScalar(k);
-      const mat = withFog(new THREE.MeshLambertMaterial({ color: 0xcfc6b0, side: THREE.DoubleSide }), undefined, 'flag');
-      const f = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 2.6), mat);
+      const mat = dress(surface(q, { color: 0xcfc6b0, side: THREE.DoubleSide }), { key: 'flag', fow: true, vert: 'transformed.z += sin(uTime * 2.6 + position.x * 2.4 + position.y * 0.8) * 0.16 * (position.x + 0.85);' });
+      const f = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 2.6, 10, 8), mat);
       f.position.set(s.x, y + 3.2 * k, s.z);
       f.castShadow = true;
-      const rm = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
       const R = s.kind === 'camp' ? 13 : 9;
-      const rg = new THREE.Mesh(new THREE.RingGeometry(R - 0.35, R, 56).rotateX(-Math.PI / 2), rm);
+      const rm = ringMat(R - 1.5, R + 0.8, 0xffffff, { ticks: 60 });
+      const rg = new THREE.Mesh(ringGeo(R - 1.5, R + 0.8, 72), rm);
+      rg.renderOrder = 2;
       rg.position.set(s.x, y + 0.4, s.z);
       this.group.add(p, f, rg);
       this.flags.push({ mesh: f, mat, site: s.id, ring: rg, rm });
@@ -73,7 +77,7 @@ export class Structures {
     if (st.def.fn === 'gate') { door = this.mesh(st.def.key.replace('gate', 'door')); body.add(door); }
     if (!st.seg && st.built < 1) { scaf = this.mesh('scaffold'); root.add(scaf); }
     this.group.add(root);
-    return { root, body, door, scaf, rubble: null, mats: this.mat, open: 0, fall: 0 };
+    return { root, body, door, scaf, rubble: null, open: 0, fall: 0 };
   }
 
   update(dt: number, time: number) {
@@ -123,7 +127,7 @@ export class Structures {
     for (const f of this.falling.filter((q) => q.t > 20)) this.group.remove(f.v.root);
     this.falling = this.falling.filter((q) => q.t <= 20);
 
-    this.ringMat.opacity = 0.35 + 0.25 * Math.sin(time * 3);
+    this.ringMat.set(null, 0.42 + 0.22 * Math.sin(time * 3));
     for (const p of this.plots) {
       const s = this.w.sites[p.site], empty = !s.slots[p.plot], ok = this.fog.explored(s.plots[p.plot].x, s.plots[p.plot].z);
       p.mesh.visible = empty && ok;
@@ -133,10 +137,9 @@ export class Structures {
     }
     for (const f of this.flags) {
       const s = this.w.sites[f.site];
-      const own = s.owner === 2 ? 0xcfc6b0 : this.w.teams[s.owner].faction === 0 ? 0xa3262a : 0x6fae3e;
+      const own = s.owner === 2 ? 0xcfc6b0 : this.w.teams[s.owner].faction === 0 ? 0xb3231f : 0x1f8f8a;
       f.mat.color.lerp(new THREE.Color(own), Math.min(1, dt * 3));
-      f.rm.color.set(s.owner === 2 ? 0xe6dcc4 : s.owner === this.player ? 0x9be07a : 0xff6a4a);
-      f.rm.opacity = s.contested ? 0.4 + 0.4 * Math.abs(Math.sin(time * 5)) : 0.32;
+      f.rm.set(s.owner === 2 ? PALE : s.owner === this.player ? OWN : FOE, s.contested ? 0.45 + 0.5 * Math.abs(Math.sin(time * 5)) : 0.4);
       f.ring.visible = this.fog.visible(s.x, s.z);
       const a = time * 0.4 + f.site;
       f.mesh.rotation.y = Math.PI / 4 + Math.sin(a) * 0.25;

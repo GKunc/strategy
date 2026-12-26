@@ -2,7 +2,11 @@ import * as THREE from 'three';
 import { groundHeight } from '../sim/map';
 import { Ev, World } from '../sim/world';
 import { Fog } from './fog';
+import { GLSL_WORLD, Quality, surface, dress, U } from './look';
 import { MB } from './mb';
+import { GOLD, OWN, ringGeo, ringMat, RingMat } from './rings';
+
+const NAV = 0x35f0dc;
 
 interface P { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; life: number; s0: number; s1: number; r: number; g: number; b: number; a: number; grav: number; drag: number }
 
@@ -20,9 +24,17 @@ class Cloud {
     this.geo.setAttribute('aCol', new THREE.BufferAttribute(this.colr, 4).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uH: { value: 600 } }, transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-      vertexShader: 'attribute vec4 aCol; attribute float aSize; varying vec4 vC; uniform float uH; void main(){ vC=aCol; vec4 p=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*p; gl_PointSize=min(420.0, aSize*uH*projectionMatrix[1][1]*0.5/max(0.1,-p.z)); }',
-      fragmentShader: 'varying vec4 vC; void main(){ float d=length(gl_PointCoord-0.5)*2.0; float a=smoothstep(1.0,0.25,d); gl_FragColor=vec4(vC.rgb, vC.a*a); if(gl_FragColor.a<0.01) discard; }',
+      uniforms: { ...U, uH: { value: 600 } }, transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      vertexShader: `attribute vec4 aCol; attribute float aSize; varying vec4 vC; varying float vS; uniform float uH; ${GLSL_WORLD}
+        void main(){ vC=aCol; ${additive ? '' : 'vC.rgb=nightGrade(vC.rgb*1.5,nightAt(position.xz));'} vS=aSize; vec4 p=modelViewMatrix*vec4(position,1.0); gl_Position=projectionMatrix*p; gl_PointSize=min(420.0, aSize*uH*projectionMatrix[1][1]*0.5/max(0.1,-p.z)); }`,
+      fragmentShader: `varying vec4 vC; varying float vS; uniform sampler2D uNoise;
+        void main(){ vec2 q=gl_PointCoord-0.5; float d=length(q)*2.0; ${additive
+          ? 'float a=pow(max(0.0,1.0-d),1.7); float core=smoothstep(0.45,0.0,d); gl_FragColor=vec4(mix(vC.rgb,vec3(1.0,0.95,0.85),core*0.45)*(1.6+core*4.5),vC.a*a);'
+          : 'float n=texture2D(uNoise,q*0.42+vS*0.37).r; float a=smoothstep(1.0,0.2,d+(0.5-n)*0.9); gl_FragColor=vec4(vC.rgb*(0.72+0.75*n-q.y*0.35),vC.a*a);'}
+          if(gl_FragColor.a<0.01) discard;
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
     });
     this.pts = new THREE.Points(this.geo, this.mat);
     this.pts.frustumCulled = false;
@@ -55,7 +67,8 @@ export class Fx {
   readonly group = new THREE.Group();
   private glow: Cloud; private smoke: Cloud;
   private bolts: { mesh: THREE.Mesh; t: number }[] = [];
-  private rings: { mesh: THREE.Mesh; t: number; life: number; r: number }[] = [];
+  private rings: { mesh: THREE.Mesh; mat: RingMat; t: number; life: number; r: number }[] = [];
+  private rg = ringGeo(0.62, 1.12, 64);
   private flash = new THREE.PointLight(0xbfd4ff, 0, 90, 1.2);
   private arrows: THREE.InstancedMesh; private stones: THREE.InstancedMesh;
   private bird: THREE.Group; private wings: THREE.Mesh[] = [];
@@ -63,20 +76,21 @@ export class Fx {
   shake = 0;
   private k: number;
 
-  constructor(private w: World, private fog: Fog, high: boolean) {
+  constructor(private w: World, private fog: Fog, q: Quality) {
+    const high = q !== 'niska';
     this.k = high ? 1 : 0.5;
     this.glow = new Cloud(high ? 2600 : 1000, true);
     this.smoke = new Cloud(high ? 1800 : 700, false);
     this.group.add(this.glow.pts, this.smoke.pts, this.flash);
     const ag = new MB().box(1.5, 0.07, 0.07, 0, 0, 0, 0x7a5533).box(0.3, 0.12, 0.12, 0.8, 0, 0, 0xcfd6da).box(0.35, 0.2, 0.03, -0.7, 0, 0, 0xe6dcc4).geometry();
-    const lm = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    const lm = dress(surface(q, { vertexColors: true }), { key: 'shot' });
     this.arrows = new THREE.InstancedMesh(ag, lm, 260);
     this.stones = new THREE.InstancedMesh(new MB().ball(0.6, 0, 0, 0, 0x8a8680).geometry(), lm, 24);
     for (const m of [this.arrows, this.stones]) { m.frustumCulled = false; m.castShadow = true; m.count = 0; this.group.add(m); }
     this.bird = new THREE.Group();
     const body = new MB().ball1(1, 0, 0, 0, 0xff9a2a, { sx: 2.2, glow: true }).cone(0.5, 1.4, 5, 2.6, 0.3, 0, 0xffe08a, { rz: -1.57, glow: true })
       .cone(0.9, 6, 4, -4.4, 0, 0, 0xff5a1a, { rz: 1.57, glow: true }).cone(0.6, 5, 4, -4, 0.2, 1.4, 0xffb23a, { rz: 1.57, ry: -0.3, glow: true }).cone(0.6, 5, 4, -4, 0.2, -1.4, 0xffb23a, { rz: 1.57, ry: 0.3, glow: true });
-    const bm = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    const bm = dress(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), { key: 'bird', glow: 4 });
     this.bird.add(new THREE.Mesh(body.glowGeometry()!, bm));
     for (const s of [1, -1]) {
       const wing = new MB().beam([0.6, 0, s * 0.6], [0.9, 0.3, s * 5], 0.42, 0xff8a2a, { glow: true, tip: 0.6 }).beam([0.9, 0.3, s * 5], [-0.6, 0.1, s * 8.2], 0.28, 0xffb23a, { glow: true, tip: 0.3 });
@@ -108,10 +122,11 @@ export class Fx {
   }
 
   ring(x: number, z: number, r: number, c: number, life = 0.8) {
-    const m = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: c, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    const mat = ringMat(0.62, 1.12, c), m = new THREE.Mesh(this.rg, mat);
+    m.renderOrder = 5;
     m.position.set(x, this.gy(x, z) + 0.6, z);
     this.group.add(m);
-    this.rings.push({ mesh: m, t: 0, life, r });
+    this.rings.push({ mesh: m, mat, t: 0, life, r });
   }
 
   bolt(x: number, z: number) {
@@ -123,7 +138,7 @@ export class Fx {
       m.beam([px, py, pz], [nx, ny, nz], 0.24, 0xdfe9ff, { glow: true, seg: 4 });
       px = nx; py = ny; pz = nz;
     }
-    const mesh = new THREE.Mesh(m.glowGeometry()!, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const mesh = new THREE.Mesh(m.glowGeometry()!, dress(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), { key: 'bolt', glow: 9 }));
     this.group.add(mesh);
     this.bolts.push({ mesh, t: 0 });
     this.flash.position.set(x, gy + 12, z);
@@ -137,7 +152,8 @@ export class Fx {
     switch (e.k) {
       case 'hit': {
         const y = this.gy(e.x, e.z) + 1.3;
-        this.emit('glow', e.big ? 5 : 2, e.x, y, e.z, { spread: 0.3, v: 4, vy: 2.5, life: 0.25, s0: 0.35, c: 0xffd9a0, grav: 9 });
+        this.emit('glow', e.big ? 9 : 3, e.x, y, e.z, { spread: 0.25, v: e.big ? 9 : 5, vy: 3.2, life: 0.34, s0: 0.26, s1: 0.08, c: 0xffb050, grav: 13 });
+        this.emit('glow', 1, e.x, y, e.z, { spread: 0.1, v: 0, vy: 0, life: 0.13, s0: e.big ? 3.4 : 1.25, s1: e.big ? 1.2 : 0.5, c: 0xffc070, a: 0.8 });
         if (e.big) this.emit('smoke', 3, e.x, y - 0.8, e.z, { spread: 0.8, v: 2, vy: 1, life: 0.8, s0: 0.7, s1: 1.8, c: 0x9a8a6c, a: 0.35 });
         break;
       }
@@ -153,7 +169,7 @@ export class Fx {
       }
       case 'bolt': this.bolt(e.x, e.z); this.shake = Math.max(this.shake, 0.6); break;
       case 'fx': this.spell(e.kind, e.x, e.z, e.r); break;
-      case 'level': if (this.fog.visible(e.sq.cx, e.sq.cz)) { this.ring(e.sq.cx, e.sq.cz, 5, 0xffc44a, 0.9); this.emit('glow', 26, e.sq.cx, this.gy(e.sq.cx, e.sq.cz) + 0.4, e.sq.cz, { spread: 3, v: 0.4, vy: 4, life: 1.1, s0: 0.45, c: 0xffc44a }); } break;
+      case 'level': if (this.fog.visible(e.sq.cx, e.sq.cz)) { this.ring(e.sq.cx, e.sq.cz, 5, GOLD, 0.9); this.emit('glow', 26, e.sq.cx, this.gy(e.sq.cx, e.sq.cz) + 0.4, e.sq.cz, { spread: 3, v: 0.4, vy: 4, life: 1.1, s0: 0.45, c: GOLD }); } break;
       case 'placed': case 'built': if (this.fog.visible(e.st.x, e.st.z)) this.emit('smoke', 18, e.st.x, this.gy(e.st.x, e.st.z) + 0.3, e.st.z, { spread: 4, v: 3, vy: 1.2, life: 1.3, s0: 1.4, s1: 3.4, c: 0xa8926c, a: 0.4 }); break;
       case 'destroyed':
         if (this.fog.visible(e.st.x, e.st.z)) {
@@ -171,15 +187,15 @@ export class Fx {
 
   private spell(kind: string, x: number, z: number, r: number) {
     const y = this.gy(x, z) + 0.3;
-    if (kind === 'rosa') { this.ring(x, z, r, 0x9be07a, 1.1); this.emit('glow', 110, x, y, z, { spread: r, v: 0.3, vy: 3.4, life: 1.6, s0: 0.6, c: 0x9bf07a }); }
-    else if (kind === 'rog') { this.ring(x, z, r, 0xffc44a, 1.1); this.ring(x, z, r * 0.6, 0xffe6a0, 0.8); this.emit('glow', 60, x, y, z, { spread: r * 0.8, v: 0.5, vy: 4, life: 1, s0: 0.5, c: 0xffc44a }); }
+    if (kind === 'rosa') { this.ring(x, z, r, OWN, 1.1); this.emit('glow', 110, x, y, z, { spread: r, v: 0.3, vy: 3.4, life: 1.6, s0: 0.6, c: OWN }); }
+    else if (kind === 'rog') { this.ring(x, z, r, GOLD, 1.1); this.ring(x, z, r * 0.6, 0xffe6a0, 0.8); this.emit('glow', 60, x, y, z, { spread: r * 0.8, v: 0.5, vy: 4, life: 1, s0: 0.5, c: GOLD }); }
     else if (kind === 'mlynek') { this.ring(x, z, r, 0xffffff, 0.45); this.emit('smoke', 34, x, y, z, { spread: 2, v: 13, vy: 1.4, life: 0.8, s0: 1, s1: 2.6, c: 0xb8a888, a: 0.5, drag: 2.5 }); }
     else if (kind === 'skok') { this.ring(x, z, r, 0xd02a3a, 0.6); this.emit('smoke', 34, x, y, z, { spread: 1.5, v: 11, vy: 3, life: 0.9, s0: 1.1, s1: 2.6, c: 0x5a1622, a: 0.7, drag: 2 }); this.shake = Math.max(this.shake, 0.4); }
     else if (kind === 'krzyk') { for (const k of [1, 0.7, 0.4]) this.ring(x, z, r * k, 0xb59af0, 0.6 + k * 0.5); this.emit('smoke', 40, x, y + 1, z, { spread: 3, v: 15, vy: 0.6, life: 1, s0: 1, s1: 3, c: 0x6a5a96, a: 0.4, drag: 1.4 }); }
     else if (kind === 'wskrzes' || kind === 'zmij') {
-      this.ring(x, z, r, 0x7be04a, 1);
+      this.ring(x, z, r, NAV, 1);
       this.emit('smoke', 60, x, y, z, { spread: r * 0.7, v: 4, vy: 6, life: 1.6, s0: 1.4, s1: 3.6, c: 0x3b3432, a: 0.7, grav: 5 });
-      this.emit('glow', 60, x, y, z, { spread: r * 0.8, v: 1, vy: 5, life: 1.2, s0: 0.8, c: 0x7be04a });
+      this.emit('glow', 60, x, y, z, { spread: r * 0.8, v: 1, vy: 5, life: 1.2, s0: 0.8, c: NAV });
       if (kind === 'zmij') this.shake = 1;
     } else if (kind === 'ogien') this.emit('glow', 40, x, y, z, { spread: r * 0.8, v: 3, vy: 7, life: 0.9, s0: 2.2, s1: 0.4, c: 0xff7a2a, a: 0.7 });
   }
@@ -194,8 +210,8 @@ export class Fx {
       if (!this.fog.visible(x, z)) continue;
       const g0 = this.gy(s.x0, s.z0) + s.y0, g1 = this.gy(s.x1, s.z1) + s.y1;
       const y = g0 + (g1 - g0) * t + 4 * arc * t * (1 - t), dy = g1 - g0 + 4 * arc * (1 - 2 * t);
-      if (s.kind === 'magic') { this.emit('glow', 1, x, y, z, { spread: 0.1, v: 0.4, vy: 0.2, life: 0.35, s0: 1.3, c: s.src?.team === 0 ? 0xffc86a : 0x9dff6a }); this.emit('glow', 1, x, y, z, { spread: 0.05, v: 0.1, vy: 0, life: 0.12, s0: 1, c: 0xffffff }); continue; }
-      if (s.kind === 'bolt') { this.emit('glow', 1, x, y, z, { spread: 0.05, v: 0.2, vy: 0, life: 0.22, s0: 0.95, c: 0x9dff6a }); continue; }
+      if (s.kind === 'magic') { this.emit('glow', 1, x, y, z, { spread: 0.1, v: 0.4, vy: 0.2, life: 0.35, s0: 1.3, c: s.src?.team === 0 ? 0xffc86a : NAV }); this.emit('glow', 1, x, y, z, { spread: 0.05, v: 0.1, vy: 0, life: 0.12, s0: 1, c: 0xffffff }); continue; }
+      if (s.kind === 'bolt') { this.emit('glow', 1, x, y, z, { spread: 0.05, v: 0.2, vy: 0, life: 0.22, s0: 0.95, c: NAV }); continue; }
       if (s.kind === 'stone') {
         if (ns < 24) { this.M.makeRotationFromEuler(new THREE.Euler(time * 6, time * 4, 0)).setPosition(x, y, z); this.stones.setMatrixAt(ns++, this.M); }
         continue;
@@ -218,7 +234,7 @@ export class Fx {
       const y = this.gy(z.x, z.z);
       if (z.kind === 'ogien' && chance(26)) { this.emit('glow', 2, z.x, y + 0.2, z.z, { spread: z.r * 0.85, v: 0.6, vy: 3.4, life: 0.8, s0: 1.7, s1: 0.2, c: Math.random() < 0.5 ? 0xff6a1a : 0xffa63a, a: 0.75 }); if (Math.random() < 0.3) this.emit('smoke', 1, z.x, y + 2, z.z, { spread: z.r * 0.7, vy: 3, life: 2, s0: 1.4, s1: 4, c: 0x2b2622, a: 0.3 }); }
       if (z.kind === 'mgla' && chance(34)) this.emit('smoke', 1, z.x, y + 0.8, z.z, { spread: z.r, v: 0.9, vy: 0.3, life: 3.2, s0: 5, s1: 8, c: 0x8f88a8, a: 0.3 });
-      if (z.kind === 'zaraza' && chance(34)) { this.emit('smoke', 1, z.x, y + 0.6, z.z, { spread: z.r, v: 0.7, vy: 0.8, life: 2, s0: 2.6, s1: 5, c: 0x6f8a3a, a: 0.4 }); if (Math.random() < 0.4) this.emit('glow', 1, z.x, y + 0.6, z.z, { spread: z.r, v: 0.3, vy: 1.6, life: 1.2, s0: 0.35, c: 0x9dff6a }); }
+      if (z.kind === 'zaraza' && chance(34)) { this.emit('smoke', 1, z.x, y + 0.6, z.z, { spread: z.r, v: 0.7, vy: 0.8, life: 2, s0: 2.6, s1: 5, c: 0x6f8a3a, a: 0.4 }); if (Math.random() < 0.4) this.emit('glow', 1, z.x, y + 0.6, z.z, { spread: z.r, v: 0.3, vy: 1.6, life: 1.2, s0: 0.35, c: NAV }); }
       if (z.kind === 'kruki') for (let i = 0; i < 2; i++) { const a = Math.random() * 6.28, r = Math.random() * z.r, cx = z.x + Math.cos(a) * r, cz = z.z + Math.sin(a) * r; this.smoke.add({ x: cx, y: y + 1.5 + Math.random() * 4.5, z: cz, vx: -Math.sin(a) * 13, vy: (Math.random() - 0.5) * 3, vz: Math.cos(a) * 13, t: 0, life: 0.5, s0: 0.75, s1: 0.75, r: 0.03, g: 0.03, b: 0.05, a: 1, grav: 0, drag: 0 }); }
     }
 
@@ -232,6 +248,14 @@ export class Fx {
       this.wings[0].rotation.x = -f;
       this.wings[1].rotation.x = f;
       this.emit('glow', 5, b.x, this.bird.position.y - 0.5, b.z, { spread: 2.6, v: 2, vy: -5, life: 1, s0: 1.6, s1: 0.3, c: 0xff9a2a, a: 0.8 });
+    }
+
+    // dym z kominów Grodu i błędne ogniki Nawii
+    for (const st of this.w.structs) {
+      if (st.dead || st.seg || st.team === 2 || st.built < 1 || !this.fog.visible(st.x, st.z)) continue;
+      const y = this.gy(st.x, st.z);
+      if (this.w.teams[st.team].faction === 1) { if (chance(st.def.fn === 'keep' ? 5 : 1.6)) this.emit('glow', 1, st.x, y + 1, st.z, { spread: st.r * 1.2, v: 0.3, vy: 1.3, life: 2.6, s0: 0.34, s1: 0.1, c: Math.random() < 0.7 ? NAV : 0x9a5cff }); }
+      else if ((st.def.fn === 'keep' || st.def.fn === 'smith' || st.def.fn === 'farm') && chance(3)) this.emit('smoke', 1, st.x - Math.cos(st.ang) * 1.6, y + (st.def.fn === 'keep' ? 10 : 4.6), st.z - Math.sin(st.ang) * 1.6, { spread: 0.3, v: 0.5, vy: 1.7, life: 4, s0: 0.8, s1: 3.4, c: 0xa08a78, a: 0.2, drag: 0.2 });
     }
 
     // płonące budynki
@@ -248,8 +272,8 @@ export class Fx {
     for (const q of this.bolts.filter((v) => v.t > 0.32)) { this.group.remove(q.mesh); q.mesh.geometry.dispose(); }
     this.bolts = this.bolts.filter((v) => v.t <= 0.32);
     this.flash.intensity *= Math.max(0, 1 - dt * 9);
-    for (const q of this.rings) { q.t += dt; const k = Math.min(1, q.t / q.life), s = q.r * (1 - (1 - k) ** 3); q.mesh.scale.set(s, 1, s); (q.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - k) * 0.85; }
-    for (const q of this.rings.filter((v) => v.t > v.life)) { this.group.remove(q.mesh); q.mesh.geometry.dispose(); (q.mesh.material as THREE.Material).dispose(); }
+    for (const q of this.rings) { q.t += dt; const k = Math.min(1, q.t / q.life), s = q.r * (1 - (1 - k) ** 3); q.mesh.scale.set(s, 1, s); q.mat.set(null, 1 - k * k); }
+    for (const q of this.rings.filter((v) => v.t > v.life)) { this.group.remove(q.mesh); q.mat.dispose(); }
     this.rings = this.rings.filter((v) => v.t <= v.life);
     this.shake = Math.max(0, this.shake - dt * 1.8);
     this.glow.update(dt);
