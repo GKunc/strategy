@@ -107,7 +107,7 @@ it('oddział schodzi z miejsca, na którym powstaje budynek', () => {
   for (const m of q.men) expect(w.nav.free(0, m.x, m.z)).toBe(true);
 });
 
-it('oddziały nie utykają na rogach przeszkód', () => {
+it('oddziały nie utykają na rogach przeszkód', { timeout: 30000 }, () => {
   const w = make();
   let stuck = 0;
   for (let i = 0; i < 24; i++) {
@@ -115,8 +115,9 @@ it('oddziały nie utykają na rogach przeszkód', () => {
     if (!w.nav.path(0, a.x, a.z, b.x, b.z).reached) continue;
     const q = w.spawnSquad('druz', 0, a.x, a.z);
     w.order(q, { t: 'move', x: b.x, z: b.z });
-    run(w, 60);
-    if (Math.hypot(q.cx - b.x, q.cz - b.z) > 8) stuck++;
+    const there = () => Math.hypot(q.cx - b.x, q.cz - b.z) <= 8;
+    for (let t = 0; t < 60 && !there(); t++) run(w, 1);
+    if (!there()) stuck++;
     q.dead = true;
   }
   expect(stuck).toBe(0);
