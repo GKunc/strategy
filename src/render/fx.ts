@@ -131,12 +131,18 @@ export class Fx {
 
   bolt(x: number, z: number) {
     const m = new MB();
-    let px = x + (Math.random() - 0.5) * 10, py = 48, pz = z + (Math.random() - 0.5) * 10;
-    const gy = this.gy(x, z);
-    for (let i = 1; i <= 8; i++) {
-      const t = i / 8, nx = px + (x - px) * t + (i < 8 ? (Math.random() - 0.5) * 5 : 0), nz = pz + (z - pz) * t + (i < 8 ? (Math.random() - 0.5) * 5 : 0), ny = 48 + (gy - 48) * t;
-      m.beam([px, py, pz], [nx, ny, nz], 0.24, 0xdfe9ff, { glow: true, seg: 4 });
-      px = nx; py = ny; pz = nz;
+    const gy = this.gy(x, z), R = () => Math.random() - 0.5, core = 0xe6dcff, side = 0x9a7dff;
+    let p: [number, number, number] = [x + R() * 10, 48, z + R() * 10];
+    for (let i = 1; i <= 16; i++) {
+      const t = i / 16, w = i < 16 ? 3.2 : 0, n: [number, number, number] = [p[0] + (x - p[0]) * t + R() * w, 48 + (gy - 48) * t, p[2] + (z - p[2]) * t + R() * w];
+      m.beam(p, n, 0.13 - t * 0.05, core, { glow: true, seg: 4 });
+      // boczne gałęzie
+      if (i % 3 === 0 && i < 16) {
+        const q: [number, number, number] = [n[0] + R() * 6, n[1] - 3 - Math.random() * 2, n[2] + R() * 6];
+        m.beam(n, q, 0.05, side, { glow: true, seg: 4, tip: 0.6 });
+        m.beam(q, [q[0] + R() * 5, q[1] - 2.5, q[2] + R() * 5], 0.03, side, { glow: true, seg: 4, tip: 0.2 });
+      }
+      p = n;
     }
     const mesh = new THREE.Mesh(m.glowGeometry()!, dress(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), { key: 'bolt', glow: 9 }));
     this.group.add(mesh);

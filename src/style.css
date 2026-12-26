@@ -128,7 +128,9 @@ kbd { font: 600 11px/1 var(--caps); background: var(--edge); color: var(--gold2)
 
 /* bohaterowie: portret i trzy ostro zakończone paski */
 .heroes { position: absolute; left: calc(14px + env(safe-area-inset-left)); bottom: calc(14px + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 7px; }
-.hero { grid-column: 1 / -1; order: 1; display: flex; align-items: center; background: var(--blot) -28px center / 140px 118px no-repeat; }
+.hero { grid-column: 1 / -1; order: 1; position: relative; display: flex; align-items: center; }
+.hero::before { content: ''; position: absolute; left: -34px; top: 50%; width: 152px; height: 152px; margin-top: -76px; background: var(--blot) center / 100% 100% no-repeat; }
+.hero > * { position: relative; }
 .hero img { width: 82px; height: 82px; filter: drop-shadow(0 2px 6px rgb(0 0 0 / 0.7)); }
 .hero.on img { filter: drop-shadow(0 0 7px var(--glow)); }
 .bars { display: grid; gap: 4px; margin-left: -5px; }
@@ -303,7 +305,7 @@ fieldset input:focus-visible + span { outline: 2px solid var(--gold2); outline-o
   .lb { font-size: 13px; min-height: 2.2em; display: grid; place-items: center; }
   .sb { font-size: 13px; margin-top: 1px; }
   .heroes { left: calc(6px + env(safe-area-inset-left)); bottom: calc(74px + env(safe-area-inset-bottom)); gap: 5px; }
-  .hero { background-size: 90px 76px; background-position: -20px center; }
+  .hero::before { left: -24px; width: 100px; height: 100px; margin-top: -50px; }
   .hero img { width: 52px; height: 52px; }
   .bars { gap: 3px; margin-left: -3px; }
   .bars i { width: 48px; height: 6px; }

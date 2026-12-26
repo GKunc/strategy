@@ -37,7 +37,7 @@ export class Ambience {
           vC=n>0.5?mix(vec3(0.1,1.6,1.5),vec3(0.9,0.5,2.2),b)*(1.2+1.2*sin(uTime*2.0+aSeed.x*60.0))*step(aSeed.z,0.45):day*1.15;
           gl_Position=projectionMatrix*mv; }`,
       fragmentShader: `varying vec2 vQ; varying vec3 vC; varying float vN;
-        void main(){ float a=vN>0.5?pow(max(0.0,1.0-length(vQ)),2.0):step(abs(vQ.y),(1.0-vQ.x*vQ.x)*0.95); if(a<0.02||vC.g<=0.0) discard; gl_FragColor=vec4(vC,a); ${END} }`,
+        void main(){ float a=vN>0.5?pow(max(0.0,1.0-length(vQ)),2.0):step(abs(vQ.y),(1.0-vQ.x*vQ.x)*0.95); if(vN>0.5) a*=min(1.0,max(vC.g,vC.b)); if(a<0.02||vC.g<=0.0) discard; gl_FragColor=vec4(vC,a); ${END} }`,
     }));
     leaves.frustumCulled = false;
     leaves.renderOrder = 4;
