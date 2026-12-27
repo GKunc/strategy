@@ -60,29 +60,3 @@ export class Fog {
   visible(x: number, z: number) { return this.vis[this.idx(x, z)] === 1; }
   explored(x: number, z: number) { return this.seen[this.idx(x, z)] === 1; }
 }
-
-export const fogUniform = { value: null as THREE.Texture | null };
-
-/** Dokleja przyciemnianie mgłą wojny do materiału three.js. */
-export function withFog<T extends THREE.Material>(mat: T, extra?: (s: THREE.WebGLProgramParametersWithUniforms) => void, key = ''): T {
-  mat.onBeforeCompile = (s) => {
-    s.uniforms.uFow = fogUniform;
-    s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vFow;')
-      .replace('#include <project_vertex>', `#include <project_vertex>
-        vec4 fowP = vec4(transformed, 1.0);
-        #ifdef USE_INSTANCING
-          fowP = instanceMatrix * fowP;
-        #endif
-        fowP = modelMatrix * fowP;
-        vFow = (fowP.xz + ${HALF.toFixed(1)}) / ${(HALF * 2).toFixed(1)};`);
-    s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vFow;\nuniform sampler2D uFow;')
-      .replace('#include <tonemapping_fragment>', `float fowK = texture2D(uFow, vFow).r;
-        gl_FragColor.rgb = mix(vec3(dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15))) * vec3(0.8, 0.88, 1.0), gl_FragColor.rgb, smoothstep(0.35, 0.95, fowK)) * (0.12 + 0.88 * fowK);
-        #include <tonemapping_fragment>`);
-    extra?.(s);
-  };
-  mat.customProgramCacheKey = () => 'fow' + key;
-  return mat;
-}

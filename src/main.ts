@@ -1,9 +1,13 @@
-import '@fontsource/grenze-gotisch/latin-600.css';
-import '@fontsource/grenze-gotisch/latin-ext-600.css';
-import '@fontsource/alegreya-sans/latin-400.css';
-import '@fontsource/alegreya-sans/latin-ext-400.css';
-import '@fontsource/alegreya-sans/latin-700.css';
-import '@fontsource/alegreya-sans/latin-ext-700.css';
+import '@fontsource/cinzel-decorative/latin-700.css';
+import '@fontsource/cinzel-decorative/latin-ext-700.css';
+import '@fontsource/cinzel/latin-400.css';
+import '@fontsource/cinzel/latin-ext-400.css';
+import '@fontsource/cinzel/latin-600.css';
+import '@fontsource/cinzel/latin-ext-600.css';
+import '@fontsource/eb-garamond/latin-500.css';
+import '@fontsource/eb-garamond/latin-ext-500.css';
+import '@fontsource/eb-garamond/latin-500-italic.css';
+import '@fontsource/eb-garamond/latin-ext-500-italic.css';
 import './style.css';
 import { AI } from './sim/ai';
 import { Difficulty, DIFFICULTY, FactionId } from './sim/data';
@@ -12,7 +16,8 @@ import { Quality, View } from './render/view';
 import { sound } from './audio/audio';
 import { Game } from './ui/game';
 import { controlsHtml } from './ui/hud';
-import { icon, ribbon, Theme } from './ui/icons';
+import { emblem, installArt } from './ui/art';
+import { figure, icon, Theme } from './ui/icons';
 
 const app = document.getElementById('app')!;
 const coarse = matchMedia('(pointer: coarse)').matches;
@@ -30,7 +35,6 @@ let demo: { stop: () => void } | null = null;
 
 function theme(t: Theme) {
   document.documentElement.dataset.side = String(t);
-  document.documentElement.style.setProperty('--ribbon', `url(${ribbon(t)})`);
 }
 
 /** w tle menu toczy się prawdziwa bitwa komputer kontra komputer */
@@ -43,7 +47,7 @@ function startDemo(canvas: HTMLCanvasElement) {
   const skip = coarse ? 0 : 1800;
   for (let i = 0; i < skip; i++) { ais.forEach((x) => x.update()); w.step(); }
   w.events.length = 0;
-  v.zoom(0.66);
+  v.zoom(0.44);
   const fr = (now: number) => {
     raf = requestAnimationFrame(fr);
     const dt = Math.min(0.1, (now - last) / 1000);
@@ -70,12 +74,13 @@ function menu() {
   theme(cfg.faction as Theme);
   sound.mood = 'menu';
   const F = [
-    { n: 'Gród', d: 'Pancerna drużyna, konnica i machiny. Mniej żołnierzy, za to każdy wart kilku.', i: ['druz', 'konni', 'racibor'] },
-    { n: 'Nawia', d: 'Upiory, wołkołaki i biesy z zaświatów. Liczna, szybka i nieustępliwa.', i: ['upiory', 'wilki', 'czernawa'] },
+    { n: 'Gród', e: 'Gdzie dzień jeszcze nie zgasł', d: 'Pancerna drużyna, konnica i machiny. Mniej żołnierzy, za to każdy wart kilku.', i: ['druz', 'konni', 'mirawa', 'racibor'] },
+    { n: 'Nawia', e: 'Gdzie noc już się zaczęła', d: 'Upiory, wołkołaki i biesy z zaświatów. Liczna, szybka i nieustępliwa.', i: ['upiory', 'wilki', 'czernawa', 'morzyslaw'] },
   ];
   app.innerHTML = `<div class="menu"><canvas class="bg" aria-hidden="true"></canvas><div class="shade"></div>
     <main>
-      <h1>Zmierzch Grodów</h1>
+      <img class="emblem" alt="" src="${emblem()}">
+      <h1><span>Zmierzch</span> <span>Grodów</span></h1>
       <p class="lead">Wznieś twierdzę, zbierz drużynę i zburz siedzibę wroga.</p>
       <div class="opts">
         <fieldset><legend>Poziom trudności</legend>${(Object.keys(DIFFICULTY) as Difficulty[]).map((k) => `<label><input type="radio" name="diff" value="${k}" ${cfg.difficulty === k ? 'checked' : ''}><span>${DIFFICULTY[k].name}</span></label>`).join('')}<p class="dd"></p></fieldset>
@@ -84,7 +89,7 @@ function menu() {
       <button class="go">Rozpocznij bitwę</button>
       ${controlsHtml()}
     </main>
-    <div class="banners" role="radiogroup" aria-label="Wybierz stronę">${F.map((f, i) => `<button role="radio" class="banner b${i}" data-f="${i}" aria-checked="${cfg.faction === i}"><span class="strip" style="background-image:url(${ribbon(i as Theme)})"></span><img class="em" alt="" src="${icon(f.i[2], i as Theme, true)}"><h2>${f.n}</h2><p>${f.d}</p><span class="mini3"><img alt="" src="${icon(f.i[0], i as Theme, true)}"><img alt="" src="${icon(f.i[1], i as Theme, true)}"></span><span class="strip" style="background-image:url(${ribbon(i as Theme)})"></span></button>`).join('')}</div></div>`;
+    <div class="banners" role="radiogroup" aria-label="Wybierz stronę">${F.map((f, i) => `<button role="radio" class="banner b${i}" data-f="${i}" aria-checked="${cfg.faction === i}"><img class="em" alt="" src="${figure(f.i[3], i as Theme)}"><h2>${f.n}</h2><em>${f.e}</em><p>${f.d}</p><span class="mini3">${f.i.slice(0, 3).map((k) => `<img alt="" src="${icon(k, i as Theme)}">`).join('')}</span></button>`).join('')}</div></div>`;
   const dd = app.querySelector<HTMLElement>('.dd')!;
   dd.textContent = DIFFICULTY[cfg.difficulty].desc;
   app.querySelectorAll<HTMLElement>('.banner').forEach((b) => {
@@ -115,7 +120,7 @@ function start() {
   game?.dispose();
   game = null;
   theme(cfg.faction as Theme);
-  app.innerHTML = '<div class="game"><div class="stage"><canvas class="gl"></canvas><canvas class="over"></canvas></div><div class="hud"></div></div><div class="load">Wznoszenie twierdzy…</div>';
+  app.innerHTML = '<div class="game"><div class="stage"><canvas class="gl"></canvas><canvas class="over"></canvas></div><div class="hud"></div></div><div class="load"><span>Wznoszenie twierdzy…</span></div>';
   // najpierw pokaż ekran ładowania, potem buduj świat
   requestAnimationFrame(() => setTimeout(() => {
     try {
@@ -124,10 +129,11 @@ function start() {
       app.querySelector('.load')!.remove();
     } catch (e) {
       console.error(e);
-      app.querySelector('.load')!.textContent = 'Nie udało się uruchomić grafiki 3D. Włącz akcelerację sprzętową w ustawieniach przeglądarki i odśwież stronę.';
+      app.querySelector('.load span')!.textContent = 'Nie udało się uruchomić grafiki 3D. Włącz akcelerację sprzętową w ustawieniach przeglądarki i odśwież stronę.';
     }
   }, 30));
 }
 
 addEventListener('pointerdown', () => sound.start(), { once: true });
+installArt();
 menu();

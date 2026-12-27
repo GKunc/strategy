@@ -2,8 +2,21 @@ import { MB } from './mb';
 
 // Budynki patrzą frontem w +x (ku środkowi twierdzy).
 const W = 0x7a5533, W2 = 0x5e4028, W3 = 0x92683f, THATCH = 0xb8924c, SHING = 0x6b4a33, LINEN = 0xe6dcc4, RED = 0xa3262a, GOLD = 0xd99a2b, STONE = 0x8b867c, HAY = 0xcfa84e, DARK = 0x33271f, STEEL = 0x9aa3a8;
-const EARTH = 0x3b3432, EARTH2 = 0x2b2628, BONE = 0xd3cbb0, ROOT = 0x4a3b34, MOSS = 0x56653c, FUNGUS = 0x9dff6a, VIOLET = 0x5d5478, BLOOD = 0x7a1a24;
-const FIRE = 0xffa63a;
+const EARTH = 0x4b4650, EARTH2 = 0x3f3b46, BONE = 0xd3cbb0, ROOT = 0x4a3b34, MOSS = 0x56653c, FUNGUS = 0x35f0dc, VIOLET = 0x5d5478, BLOOD = 0x7a1a24;
+const FIRE = 0xffa040, NAV = 0x2fe6d6;
+
+/** latarnia na słupie: ciepła w Grodzie, turkusowa w Nawii */
+function lantern(m: MB, x: number, y: number, z: number, c: number) {
+  m.beam([x, y + 1.05, z], [x, y + 0.72, z], 0.04, DARK);
+  m.cone(0.3, 0.24, 4, x, y + 0.6, z, DARK, { ry: Math.PI / 4 });
+  m.box(0.3, 0.44, 0.3, x, y + 0.26, z, c, { glow: true });
+  m.box(0.4, 0.08, 0.4, x, y, z, DARK);
+}
+function post(m: MB, x: number, z: number, h: number, c: number, wood = W2) {
+  m.cyl(0.1, 0.13, h, 6, x, h / 2, z, wood);
+  m.beam([x, h - 0.15, z], [x + 0.7, h, z], 0.06, wood);
+  lantern(m, x + 0.62, h - 1.1, z, c);
+}
 
 /** chata z bali: kalenica wzdłuż x */
 function hut(m: MB, w: number, h: number, d: number, x: number, z: number, roofC: number, roofH: number, o: { y?: number; wall?: number } = {}) {
@@ -64,6 +77,10 @@ export const BUILDING_MODELS: Record<string, () => MB> = {
     m.box(0.12, 2.1, 1.5, 4.66, 2.8, 0, DARK);
     for (const z of [-2.2, 2.2]) m.box(0.14, 0.8, 0.8, 4.68, 3.9, z, FIRE, { glow: true });
     m.box(0.14, 0.7, 0.5, 0.45, 7.4, 0, FIRE, { glow: true });
+    for (const z of [-2.3, 0.4, 2.6]) for (const q of [1, -1]) m.box(0.62, 0.85, 0.12, z - 0.4, 3.6, q * 3.36, FIRE, { glow: true });
+    for (const q of [1, -1]) m.box(0.5, 0.8, 0.12, -1.6, 10.4, q * 2.08, FIRE, { glow: true });
+    post(m, 7.6, 2.4, 3, FIRE);
+    post(m, 7.6, -2.4, 3, FIRE);
     banner(m, 6.2, 1.2, 3.6, 5, RED, LINEN);
     banner(m, 6.2, 1.2, -4.6, 5, RED, LINEN);
     for (const [x, z] of [[-6, 3.4], [-6, -3.4]]) hut(m, 2.6, 2, 2.4, x + 1.2, z, THATCH, 1.4, { y: 1.4 });
@@ -89,6 +106,8 @@ export const BUILDING_MODELS: Record<string, () => MB> = {
     m.cyl(0.8, 0.8, 0.12, 10, 2.56, 2.6, 0, RED, { rz: Math.PI / 2 });
     m.cyl(0.4, 0.4, 0.16, 4, 2.56, 2.6, 0, LINEN, { rz: Math.PI / 2 });
     banner(m, 3.1, 0, 2.2, 4.4, RED, LINEN);
+    for (const x of [-2.6, -0.4, 1.4]) m.box(0.5, 0.6, 0.12, x - 0.3, 1.5, -1.88, FIRE, { glow: true });
+    post(m, 3, -1.4, 2.6, FIRE);
     for (let i = 0; i < 4; i++) { m.beam([1.2 - i * 0.6, 0, -2.9], [1.0 - i * 0.6, 2.2, -2.5], 0.05, W3); m.cone(0.09, 0.3, 4, 0.98 - i * 0.6, 2.3, -2.48, STEEL); }
     m.beam([1.6, 1.5, -2.65], [-1.1, 1.5, -2.65], 0.06, W2);
     m.cyl(0.18, 0.2, 1.6, 6, 2.2, 0.8, -2.4, W2);
@@ -165,7 +184,7 @@ export const BUILDING_MODELS: Record<string, () => MB> = {
   g_wall() {
     // wał ziemny z palisadą; wzdłuż osi z, długość 1 = skalowana
     const m = new MB();
-    m.roof(20.7, 2.2, 5.6, 0, 0, 0, 0x6f7a45, { ry: Math.PI / 2 });
+    m.roof(20.7, 2.2, 5.6, 0, 0, 0, 0x7d7a34, { ry: Math.PI / 2 });
     for (let i = 0; i < 24; i++) {
       const z = -10 + i * 0.87, h = 5.1 + ((i * 7) % 5) * 0.12;
       m.cyl(0.4, 0.44, h, 6, 0.4, h / 2, z, i % 3 ? W : W2);
@@ -180,7 +199,9 @@ export const BUILDING_MODELS: Record<string, () => MB> = {
     m.cyl(1.8, 1.8, 0.35, 6, 0, 4.4, 0, RED);
     m.cyl(2.2, 2.2, 0.3, 6, 0, 6.9, 0, W3);
     m.cone(2.7, 2.6, 6, 0, 8.6, 0, SHING);
+    for (const a of [Math.PI, 0]) m.box(0.16, 0.85, 0.5, Math.cos(a) * 1.72, 5.7, 0, FIRE, { glow: true });
     m.oz = 0;
+    lantern(m, -1.55, 3.9, -3.4, FIRE);
     return m;
   },
   g_gate() {
@@ -191,8 +212,9 @@ export const BUILDING_MODELS: Record<string, () => MB> = {
       m.box(4, 0.3, 6.8, 0, 7.5, 0, W3);
       m.cone(4.9, 2.6, 4, 0, 8.9, 0, SHING, { ry: Math.PI / 4 });
       m.box(0.1, 3, 1.3, 1.78, 5, 0, RED);
+      for (const q of [1, -1]) m.box(0.12, 0.9, 0.5, 1.74, 6.4, q * 1.7, FIRE, { glow: true });
       m.box(0.14, 0.7, 0.7, 1.8, 5.2, 0, LINEN, { rx: Math.PI / 4 });
-      m.ball(0.3, 1.9, 3, -s * 2.6, FIRE, { glow: true });
+      lantern(m, 2.1, 2.7, -s * 2.6, FIRE);
       m.oz = 0;
     }
     m.box(2.4, 0.9, 8, 0, 6.4, 0, W);
@@ -225,14 +247,14 @@ export const BUILDING_MODELS: Record<string, () => MB> = {
         px = nx; py = ny; pz = nz;
       }
     }
-    m.ball1(1.5, 0, 11.6, 0, 0x7be04a, { glow: true, sy: 1.5 });
-    m.ball(0.7, 0, 16.6, 0, 0x7be04a, { glow: true });
+    m.ball1(1.5, 0, 11.6, 0, NAV, { glow: true, sy: 1.5 });
+    m.ball(0.7, 0, 16.6, 0, NAV, { glow: true });
     for (let k = 0; k < 9; k++) { const a = (k / 9) * Math.PI * 2 + 0.35; if (Math.cos(a) < 0.82) menhir(m, Math.cos(a) * 7.2, Math.sin(a) * 7.2, 3.4 + (k % 3) * 0.7, 1.1, a); }
     // wejście
     m.box(1.4, 4.6, 0.9, 7, 2.3, 2, 0x4c4752);
     m.box(1.4, 4.6, 0.9, 7, 2.3, -2, 0x4c4752);
     m.box(1.7, 1, 5.4, 7, 5, 0, 0x57525c);
-    m.box(0.3, 3.6, 3, 6.5, 1.9, 0, 0x54a838, { glow: true });
+    m.box(0.3, 3.6, 3, 6.5, 1.9, 0, NAV, { glow: true });
     for (const s of [1, -1]) { bones(m, 7.6, 3.6 * s, 5.4, 1.4, -s * 1.2); bones(m, 5.6, 5.4 * s, 4.4, 1.2, -s * 1.9); }
     fungi(m, [[5.5, 1.4, 4.8], [-4, 3, 4.6], [-5.6, 1.9, -3.4], [3, 3.6, -4.4], [1, 3.4, 5.2]]);
     return m;
@@ -241,10 +263,10 @@ export const BUILDING_MODELS: Record<string, () => MB> = {
     const m = new MB();
     m.cyl(3.1, 3.5, 0.4, 9, 0, 0.2, 0, EARTH);
     m.cyl(1.1, 1.4, 1.3, 7, 0, 0.9, 0, 0x57525c);
-    m.cyl(0.9, 0.9, 0.12, 7, 0, 1.6, 0, 0xb02030, { glow: true });
+    m.cyl(0.9, 0.9, 0.12, 7, 0, 1.6, 0, 0x8a48ff, { glow: true });
     for (let k = 0; k < 5; k++) { const a = 0.6 + (k / 5) * Math.PI * 2; menhir(m, Math.cos(a) * 2.8, Math.sin(a) * 2.8, 2 + (k % 2) * 0.8, 0.7, a); }
     bones(m, 1.6, 1.9, 2.6, 0.8, 4);
-    fungi(m, [[-1.8, 0.3, 1], [2.2, 0.3, -0.6]], 0xff6a5a);
+    fungi(m, [[-1.8, 0.3, 1], [2.2, 0.3, -0.6]], 0xb07aff);
     return m;
   },
   n_inf() {
@@ -253,7 +275,7 @@ export const BUILDING_MODELS: Record<string, () => MB> = {
     m.box(0.5, 2.4, 0.6, 2.4, 1.2, 1, 0x57525c);
     m.box(0.5, 2.4, 0.6, 2.4, 1.2, -1, 0x57525c);
     m.box(0.7, 0.5, 2.9, 2.4, 2.6, 0, 0x57525c);
-    m.box(0.2, 2, 1.5, 2.15, 1.1, 0, 0x54a838, { glow: true });
+    m.box(0.2, 2, 1.5, 2.15, 1.1, 0, NAV, { glow: true });
     for (const [x, z, h] of [[-2.6, 2.4, 1.5], [-0.6, 3.1, 1.2], [-3, -2, 1.4], [0.2, -3, 1.6]]) { m.box(0.25, h, 0.8, x, h / 2, z, 0x6a6470, { rx: 0.1 }); m.box(0.27, 0.22, 1.2, x, h * 0.72, z, 0x6a6470, { rx: 0.1 }); }
     bones(m, 2.8, 2.6, 3.6, 1, -1.9);
     bones(m, 2.8, -2.6, 3.6, 1, 1.9);
@@ -262,7 +284,7 @@ export const BUILDING_MODELS: Record<string, () => MB> = {
   n_ranged() {
     const m = new MB();
     m.cyl(3, 3.4, 0.35, 8, 0, 0.17, 0, 0x2f3a30);
-    m.cyl(1.9, 1.9, 0.1, 9, 0.9, 0.38, 0, 0x6d8f3c, { glow: true });
+    m.cyl(1.9, 1.9, 0.1, 9, 0.9, 0.38, 0, 0x1c9c98, { glow: true });
     m.beam([-1.8, 0, 0], [-1.4, 4.4, 0.4], 0.75, ROOT, { tip: 0.6, seg: 6 });
     const br: [number, number, number][] = [[0.9, 5.9, 1.6], [-2.8, 6.4, -1.2], [0.4, 6.3, -1.9], [-2.6, 5.6, 2.3], [-0.6, 7.2, 0.5]];
     for (const b of br) m.beam([-1.4, 4.2, 0.4], b, 0.3, ROOT, { tip: 0.2 });
@@ -342,7 +364,7 @@ export const BUILDING_MODELS: Record<string, () => MB> = {
     m.oz = 10.35;
     m.cyl(1.4, 2, 5.4, 6, 0, 2.7, 0, 0x4a4550);
     for (let k = 0; k < 4; k++) { const a = k * 1.57 + 0.4; bones(m, Math.cos(a) * 1.2, Math.sin(a) * 1.2, 8, 1.1, a); }
-    m.ball(0.55, 0, 6.3, 0, 0x7be04a, { glow: true });
+    m.ball(0.55, 0, 6.3, 0, NAV, { glow: true });
     return m;
   },
   n_gate() {
@@ -353,13 +375,13 @@ export const BUILDING_MODELS: Record<string, () => MB> = {
       menhir(m, 0.4, s * 2.4, 5.6, 1.8, 0.3);
       m.beam([0.6, 5, -s * 1.2], [0.4, 9.2, -s * 4.4], 0.75, BONE, { tip: 0.6, seg: 6 });
       m.beam([0.4, 9.2, -s * 4.4], [0.3, 10.4, -s * 6.6], 0.45, BONE, { tip: 0.2 });
-      m.ball(0.38, 2, 4.2, -s * 1.6, 0x7be04a, { glow: true });
+      m.ball(0.38, 2, 4.2, -s * 1.6, NAV, { glow: true });
       m.oz = 0;
     }
     m.ball1(1.1, 0.4, 8.6, 0, BONE, { sz: 0.9 });
     m.box(0.8, 0.6, 1.2, 1.1, 7.7, 0, BONE);
-    m.ball(0.22, 1.35, 8.7, 0.4, 0x9dff6a, { glow: true });
-    m.ball(0.22, 1.35, 8.7, -0.4, 0x9dff6a, { glow: true });
+    m.ball(0.22, 1.35, 8.7, 0.4, NAV, { glow: true });
+    m.ball(0.22, 1.35, 8.7, -0.4, NAV, { glow: true });
     m.oz = 10.35;
     m.cyl(1.4, 2, 5.4, 6, 0, 2.7, 0, 0x4a4550);
     return m;

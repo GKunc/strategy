@@ -47,6 +47,7 @@ export class Game {
     const c = Math.cos(-Math.PI / 4) * 16, s = Math.sin(-Math.PI / 4) * 16;
     this.w.spawnSquad(opts.faction === 0 ? 'wlocz' : 'kosci', 0, st.x + c, st.z + s);
     this.w.spawnSquad(opts.faction === 0 ? 'kosci' : 'wlocz', 1, -st.x - c, -st.z - s);
+    this.hud.place('Rozdroże nad Mętną', opts.faction === 0 ? 'Gdzie dzień jeszcze nie zgasł' : 'Gdzie noc już się zaczęła');
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);
   }
@@ -128,7 +129,7 @@ export class Game {
       case 'research': if (e.team === me) { sound.play('built'); this.hud.toast('Ulepszenie gotowe dla całej armii', 'ok'); } break;
       case 'favor': if (e.team === me && POWERS.some((p) => p.faction === this.w.teams[me].faction && !this.w.teams[me].powers.has(p.key))) { sound.play('level'); this.hud.toast('Masz nowy punkt łaski. Wykup moc po prawej stronie', 'ok'); } break;
       case 'captured': {
-        if (e.team === me) { sound.play('horn'); this.hud.toast(`Przejęto: ${e.site.name}`, 'ok', e.site); }
+        if (e.team === me) { sound.play('horn'); this.hud.place(e.site.name, e.site.kind === 'camp' ? 'Stanica jest nasza' : 'Osada jest nasza'); }
         else if (e.team === 2) { if (e.site.capTeam !== me) this.hud.toast(`Wróg wypiera nas z miejsca: ${e.site.name}`, 'bad', e.site); }
         break;
       }
@@ -266,8 +267,8 @@ export class Game {
     this.view.target.position.set(p.x, this.view.ground(p.x, p.z) + 0.5, p.z);
     if (this.mode?.kind === 'ability') {
       const ok = Math.hypot(p.x - this.mode.sq.cx, p.z - this.mode.sq.cz) <= this.mode.sq.def.abilities[this.mode.i].range;
-      (this.view.target.material as unknown as { color: { set(c: number): void } }).color.set(ok ? 0xffc44a : 0xff4a3a);
-    } else (this.view.target.material as unknown as { color: { set(c: number): void } }).color.set(0xffc44a);
+      this.view.aimColor(ok);
+    } else this.view.aimColor(true);
   }
   fireMode(x: number, y: number, keep = false) {
     const m = this.mode, p = this.view.pick(x, y);
